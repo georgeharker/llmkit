@@ -13,6 +13,7 @@ auto-detects the kind and picks sensible defaults for ``follow`` and
 The defaults can be overridden via CLI flags (``--follow``,
 ``--exit-on-eof`` and their ``--no-...`` counterparts).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -33,11 +34,12 @@ class ViewArgs(TypedDict):
     """Resolved CLI args for the viewer. Lives here (not in cli.py)
     so ViewerApp can type its constructor against it without circular
     imports. Mirror of the argparse Namespace."""
+
     path: str
     title: str
     subtitle: str
-    follow: Optional[bool]         # None = auto-detect
-    exit_on_eof: Optional[bool]    # None = auto-detect
+    follow: Optional[bool]  # None = auto-detect
+    exit_on_eof: Optional[bool]  # None = auto-detect
     inline: bool
     height: int
     width: int
@@ -46,7 +48,9 @@ class ViewArgs(TypedDict):
 class ViewerApp(App[int]):
     BINDINGS = [
         Binding("q,escape", "quit", "Quit"),
-        Binding("ctrl+c", "quit", "Quit", show=False),
+        # ^C also closes the viewer, but exits 130 rather than 0 so a caller
+        # can tell "cancel what produced this" from a plain dismiss.
+        Binding("ctrl+c", "cancel", "Cancel", show=False),
         Binding("f", "toggle_follow", "Toggle follow"),
     ]
 
@@ -77,9 +81,7 @@ class ViewerApp(App[int]):
         # Classify the input source and pick defaults.
         self._source = _classify(config["path"])
         self._following = (
-            config["follow"]
-            if config["follow"] is not None
-            else self._source != "file"
+            config["follow"] if config["follow"] is not None else self._source != "file"
         )
         self._exit_on_eof = (
             config["exit_on_eof"]
@@ -237,12 +239,15 @@ class ViewerApp(App[int]):
         try:
             if self.config["inline"]:
                 width = self.config["width"] or shutil.get_terminal_size().columns
-                self.run(inline=True, size=(width, self.config["height"]))
+                rc = self.run(inline=True, size=(width, self.config["height"]))
             else:
-                self.run()
+                rc = self.run()
         except KeyboardInterrupt:
             return 130
-        return 0
+        return 130 if rc == 130 else 0
+
+    def action_cancel(self) -> None:
+        self.exit(130)
 
 
 def _classify(path: str) -> str:
@@ -252,7 +257,7 @@ def _classify(path: str) -> str:
     try:
         st = os.stat(path)
     except OSError:
-        return "file"   # may not exist yet; caller validates
+        return "file"  # may not exist yet; caller validates
     if stat.S_ISFIFO(st.st_mode):
         return "fifo"
     return "file"
