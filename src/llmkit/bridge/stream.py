@@ -25,10 +25,11 @@ the first non-blank answer text — AFTER tag parsing, so a ``<think>``
 opener is never mistaken for the answer. A consumer can treat
 ``content`` as "thinking is over" (see :meth:`end_thinking`).
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Optional, TextIO, cast
+from typing import TextIO, cast
 
 from .sinks import Sink
 
@@ -45,14 +46,13 @@ class StreamSplitter:
     ) -> None:
         self._on_phase = on_phase
         self._phases_seen: set[str] = set()
-        self.content: Optional[TextIO] = (
-            None if content_sink in (None, "inline")
-            else cast(TextIO, content_sink)
+        self.content: TextIO | None = (
+            None if content_sink in (None, "inline") else cast(TextIO, content_sink)
         )
         self.inline = thinking_sink == "inline"
         # Effective separate-sink thinking output: inline routes through
         # content; None drops; otherwise a TextIO.
-        self._think_out: Optional[TextIO]
+        self._think_out: TextIO | None
         if self.inline:
             self._think_out = self.content
         elif thinking_sink is None:
@@ -119,11 +119,7 @@ class StreamSplitter:
 
     # ── phase tracking ──────────────────────────────────────────────────
     def _phase(self, name: str, s: str) -> None:
-        if (
-            self._on_phase is not None
-            and name not in self._phases_seen
-            and s.strip()
-        ):
+        if self._on_phase is not None and name not in self._phases_seen and s.strip():
             self._phases_seen.add(name)
             self._on_phase(name)
 
@@ -165,7 +161,7 @@ class StreamSplitter:
                 idx = self._buf.find(self.OPEN)
                 if idx != -1:
                     pre = self._buf[:idx]
-                    self._buf = self._buf[idx + len(self.OPEN):]
+                    self._buf = self._buf[idx + len(self.OPEN) :]
                     self._emit_answer(pre)
                     self._in_tag_think = True
                     self._begin_inline_thinking()
@@ -182,7 +178,7 @@ class StreamSplitter:
                 idx = self._buf.find(self.CLOSE)
                 if idx != -1:
                     inner = self._buf[:idx]
-                    self._buf = self._buf[idx + len(self.CLOSE):]
+                    self._buf = self._buf[idx + len(self.CLOSE) :]
                     self._emit_thinking(inner)
                     self._in_tag_think = False
                     self._end_inline_thinking()

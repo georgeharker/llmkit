@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import List, Optional
 
 from . import bridge
 from .config import Provider, _header_item
@@ -65,7 +64,7 @@ def _add_common(s: argparse.ArgumentParser) -> None:
     )
 
 
-def _parse_headers(items: List[str]) -> dict[str, str]:
+def _parse_headers(items: list[str]) -> dict[str, str]:
     """Parse repeated ``--header KEY=VALUE`` flags into a dict. Splits on the
     first ``=`` so a value may itself contain ``=``. A missing ``=`` or empty
     name is a usage error. Names are lowercased and both halves stripped (see
@@ -152,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     provider = _provider_from_args(args)
     if args.cmd == "chat":

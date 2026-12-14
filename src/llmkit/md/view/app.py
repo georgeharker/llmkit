@@ -22,7 +22,7 @@ import shutil
 import stat
 import sys
 from pathlib import Path
-from typing import Optional, TypedDict
+from typing import TypedDict
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -38,8 +38,8 @@ class ViewArgs(TypedDict):
     path: str
     title: str
     subtitle: str
-    follow: Optional[bool]  # None = auto-detect
-    exit_on_eof: Optional[bool]  # None = auto-detect
+    follow: bool | None  # None = auto-detect
+    exit_on_eof: bool | None  # None = auto-detect
     inline: bool
     height: int
     width: int
@@ -91,7 +91,7 @@ class ViewerApp(App[int]):
         # File-mode state.
         self._file_offset = 0
         # Stdin/fifo state.
-        self._read_fd: Optional[int] = None
+        self._read_fd: int | None = None
         if config["title"]:
             self.title = config["title"]
         if config["subtitle"]:
@@ -162,7 +162,7 @@ class ViewerApp(App[int]):
         """Compose the border subtitle: "<base> · <status>" or just <status>."""
         return f"{base} · {status}" if base else status
 
-    async def _next_chunk(self) -> Optional[str]:
+    async def _next_chunk(self) -> str | None:
         """Block until new bytes are available, or EOF. Returns the
         chunk, or None to signal the worker should terminate.
 

@@ -325,7 +325,7 @@ class _StrSink(io.StringIO):
     finally-block close leaves the buffer readable — :func:`chat_to_str` reads
     ``getvalue()`` after the run returns."""
 
-    def close(self) -> None:  # noqa: D401 — intentional no-op
+    def close(self) -> None:
         pass
 
 
