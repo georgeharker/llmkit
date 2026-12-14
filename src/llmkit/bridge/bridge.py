@@ -208,8 +208,29 @@ def _run_chat(
             errors.append(msg)
         return 2
     thinking_sink = open_target(thinking)
-    splitter = StreamSplitter(content_sink, thinking_sink)
     status_fp = _open_status(status_file)
+    # Capability marker, written before anything else: this bridge emits the
+    # phase events below. A consumer that never sees it is talking to an older
+    # bridge and can only key off ``streaming`` (which fires on ANY first
+    # chunk — often a role-only or message-start chunk, long before text).
+    _write_status(status_fp, "phases")
+
+    # Phase events: ``thinking`` on the first reasoning text, ``content`` on
+    # the first answer text (each after ``streaming``, at most once). The
+    # answer starting means thinking is over, so the dedicated thinking sink
+    # is closed right then rather than at exit: a reader on a fifo (e.g. a
+    # live thinking viewer) sees EOF as soon as the answer begins instead of
+    # sitting open — empty, when the model sent no thinking — until the whole
+    # answer has been generated.
+    def on_phase(phase: str) -> None:
+        nonlocal thinking_sink
+        _write_status(status_fp, phase)
+        if phase == "content" and thinking_sink != "inline":
+            splitter.end_thinking()
+            close_sink(thinking_sink)
+            thinking_sink = None
+
+    splitter = StreamSplitter(content_sink, thinking_sink, on_phase)
     emitter = _Emitter(splitter, status_fp)
 
     rc = 0
@@ -251,8 +272,11 @@ def chat(
     """Run one chat turn. ``content`` / ``thinking`` are sink specs (``-``,
     a path, ``none``, or — for thinking — ``inline``); ``content`` may also be an
     already-open writable stream for in-process capture (see :func:`chat_to_str`).
-    ``status_file`` is an optional file/fifo path for
-    ``streaming``/``complete``/``error`` events.
+    ``status_file`` is an optional file/fifo path for status lines:
+    ``phases`` (capability marker, first), ``streaming`` (first sign of life),
+    then ``thinking`` / ``content`` (first
+    reasoning / answer text, each at most once; ``content`` also closes the
+    thinking sink), then one of ``complete`` / ``error`` / ``interrupted``.
 
     Adapter is chosen from ``provider.adapter``. The request's
     ``enable_thinking`` overrides the provider's configured value."""

@@ -18,9 +18,16 @@ Routes the unified streams to two sinks:
 
 Robust to ``<think>`` tags straddling chunk boundaries — the open or
 close marker can be split across two ``feed_content_delta`` calls.
+
+Phases: an optional ``on_phase`` callback fires once with ``"thinking"``
+on the first non-blank reasoning text, and once with ``"content"`` on
+the first non-blank answer text — AFTER tag parsing, so a ``<think>``
+opener is never mistaken for the answer. A consumer can treat
+``content`` as "thinking is over" (see :meth:`end_thinking`).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Optional, TextIO, cast
 
 from .sinks import Sink
@@ -30,7 +37,14 @@ class StreamSplitter:
     OPEN = "<think>"
     CLOSE = "</think>"
 
-    def __init__(self, content_sink: Sink, thinking_sink: Sink) -> None:
+    def __init__(
+        self,
+        content_sink: Sink,
+        thinking_sink: Sink,
+        on_phase: Callable[[str], None] | None = None,
+    ) -> None:
+        self._on_phase = on_phase
+        self._phases_seen: set[str] = set()
         self.content: Optional[TextIO] = (
             None if content_sink in (None, "inline")
             else cast(TextIO, content_sink)
@@ -75,7 +89,7 @@ class StreamSplitter:
             if self._in_tag_think:
                 self._emit_thinking(self._buf)
             else:
-                self._emit_content(self._buf)
+                self._emit_answer(self._buf)
             self._buf = ""
         # Close any still-open inline-thinking paragraph.
         self._end_inline_thinking()
@@ -95,11 +109,35 @@ class StreamSplitter:
             self._emit_content("\n\n")
             self._inline_in_thinking = False
 
+    def end_thinking(self) -> None:
+        """Stop routing reasoning to the dedicated thinking sink: anything
+        that arrives later is dropped. The caller owns (and closes) the
+        sink itself. A no-op in inline mode, where thinking rides the
+        content sink."""
+        if not self.inline:
+            self._think_out = None
+
+    # ── phase tracking ──────────────────────────────────────────────────
+    def _phase(self, name: str, s: str) -> None:
+        if (
+            self._on_phase is not None
+            and name not in self._phases_seen
+            and s.strip()
+        ):
+            self._phases_seen.add(name)
+            self._on_phase(name)
+
     # ── low-level emitters ──────────────────────────────────────────────
     def _emit_content(self, s: str) -> None:
         if s and self.content is not None:
             self.content.write(s)
             self.content.flush()
+
+    def _emit_answer(self, s: str) -> None:
+        """Real answer text (as opposed to the inline-mode separators,
+        which go straight through :meth:`_emit_content`)."""
+        self._phase("content", s)
+        self._emit_content(s)
 
     def _emit_thinking(self, s: str) -> None:
         """Inline mode routes through the content sink (separators are
@@ -107,11 +145,18 @@ class StreamSplitter:
         the dedicated thinking sink."""
         if not s:
             return
+        self._phase("thinking", s)
         if self.inline:
             self._emit_content(s)
         elif self._think_out is not None:
-            self._think_out.write(s)
-            self._think_out.flush()
+            try:
+                self._think_out.write(s)
+                self._think_out.flush()
+            except (BrokenPipeError, ValueError):
+                # The reader went away (e.g. a viewer on a fifo was closed
+                # early) or the sink was already closed. Thinking is
+                # best-effort — drop the rest rather than fail the answer.
+                self._think_out = None
 
     # ── tag parser for <think>…</think> in delta.content ────────────────
     def _consume_buf(self) -> None:
@@ -121,16 +166,16 @@ class StreamSplitter:
                 if idx != -1:
                     pre = self._buf[:idx]
                     self._buf = self._buf[idx + len(self.OPEN):]
-                    self._emit_content(pre)
+                    self._emit_answer(pre)
                     self._in_tag_think = True
                     self._begin_inline_thinking()
                     continue
                 tail_keep = self._partial_tail(self.OPEN)
                 if tail_keep > 0:
-                    self._emit_content(self._buf[:-tail_keep])
+                    self._emit_answer(self._buf[:-tail_keep])
                     self._buf = self._buf[-tail_keep:]
                 else:
-                    self._emit_content(self._buf)
+                    self._emit_answer(self._buf)
                     self._buf = ""
                 return
             else:

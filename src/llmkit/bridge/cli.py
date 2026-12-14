@@ -131,9 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument(
         "--status-file",
         default="",
-        help="path (file or fifo) to receive status lines: 'streaming' on "
-        "first chunk, 'complete' on clean exit, 'error' on exception, "
-        "'interrupted' on ^C.",
+        help="path (file or fifo) to receive status lines: 'phases' first "
+        "(marks a bridge that sends the phase events), 'streaming' on "
+        "first chunk, 'thinking' / 'content' on the first reasoning / answer "
+        "text (the thinking sink is closed when the answer starts), then "
+        "'complete' on clean exit, 'error' on exception, 'interrupted' on ^C.",
     )
 
     comp = sub.add_parser("complete", help="text-completions endpoint (FIM)")
