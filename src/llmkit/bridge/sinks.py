@@ -46,11 +46,11 @@ def open_target(spec: Union[str, TextIO]) -> Sink:
 
 def close_sink(sink: Sink) -> None:
     """Close a sink if it owns its file handle."""
-    if sink is None or sink == "inline":
+    if sink is None or isinstance(sink, str):  # None, or the "inline" sentinel
         return
     if sink in (sys.stdout, sys.stderr):
         return
     try:
-        sink.close()  # type: ignore[union-attr]
+        sink.close()
     except Exception:
         pass

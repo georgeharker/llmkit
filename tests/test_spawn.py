@@ -20,7 +20,7 @@ import llmkit.bridge._spawn as _spawn
 @pytest.fixture
 def launches(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     seen = {"spawn": 0, "fork": 0}
-    real_spawn = subprocess.Popen._posix_spawn  # type: ignore[attr-defined]
+    real_spawn = subprocess.Popen._posix_spawn  # type: ignore  # private, not in stubs
     real_fork = _posixsubprocess.fork_exec
 
     def spy_spawn(self: Any, *a: Any, **kw: Any) -> Any:
@@ -90,7 +90,10 @@ def test_claude_code_transport_spawns(
 
     anyio.run(go)
     assert launches["fork"] == 0
-    assert launches["spawn"] == 2  # `claude -v`, then the CLI itself
+    # The CLI itself, plus — on SDKs that still probe it up front — `claude
+    # -v`. Newer SDKs (0.2.19x) read the version from the CLI's init message
+    # instead, so the count is 1 or 2; what matters is that none forked.
+    assert launches["spawn"] in (1, 2)
 
 
 def test_other_sdk_users_untouched(tmp_path: Path) -> None:

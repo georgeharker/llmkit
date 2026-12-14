@@ -33,10 +33,9 @@ from typing import Generic, Mapping, Optional, Self, TypeAlias, TypeVar, cast
 
 # Exactly what ``tomllib.load`` can produce — a closed, recursive set.
 # Used for unknown passthrough keys and as the parser's input value type.
-TomlValue: TypeAlias = (
-    "str | int | float | bool | datetime | date | time "
-    "| list[TomlValue] | dict[str, TomlValue]"
-)
+# One string literal: a type expression can't span implicitly-concatenated
+# literals.
+TomlValue: TypeAlias = "str | int | float | bool | datetime | date | time | list[TomlValue] | dict[str, TomlValue]"
 
 # Known provider fields (anything else in a [providers.*] table → .extra).
 _PROVIDER_FIELDS = frozenset(
@@ -190,7 +189,9 @@ class Provider:
             out[f.name] = self._merge_field(
                 getattr(self, f.name), getattr(base, f.name)
             )
-        return type(self)(**out)  # type: ignore[arg-type]  # preserves subclass type
+        # replace() keeps the concrete subclass type (Self) and takes the
+        # field values untyped — the constructor would need them per-field.
+        return dataclasses.replace(self, **out)
 
     @staticmethod
     def _merge_field(self_val: object, base_val: object) -> object:
@@ -225,11 +226,19 @@ def _opt_str(v: object) -> Optional[str]:
 
 
 def _opt_int(v: object) -> Optional[int]:
-    return None if v is None else int(v)  # type: ignore[call-overload]
+    if v is None:
+        return None
+    if isinstance(v, (int, float, str)):
+        return int(v)
+    raise TypeError(f"llmkit: expected an integer, got {v!r}")
 
 
 def _opt_float(v: object) -> Optional[float]:
-    return None if v is None else float(v)  # type: ignore[arg-type]
+    if v is None:
+        return None
+    if isinstance(v, (int, float, str)):
+        return float(v)
+    raise TypeError(f"llmkit: expected a number, got {v!r}")
 
 
 P = TypeVar("P", bound=Provider)
